@@ -1,0 +1,4 @@
+interface:
+  display_name: "Explainer Deck"
+  short_description: "Self-explanatory slide decks for non-technical readers."
+  default_prompt: "Use $explainer-deck to turn my notes into a clear, visual slide deck that leadership can read and understand on their own."

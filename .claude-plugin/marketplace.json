@@ -12,7 +12,13 @@
       "description": "Write and publish source-grounded Nithyananda AI blogs with an assertive first-person voice, powerful satsang cognitions, readable formatting, SEO, and verified publishing.",
       "source": "./plugins/nithyananda-ai-blog",
       "category": "marketing",
-      "tags": ["blog", "writing", "nithyananda-ai", "satsang", "seo"],
+      "tags": [
+        "blog",
+        "writing",
+        "nithyananda-ai",
+        "satsang",
+        "seo"
+      ],
       "homepage": "https://github.com/kailasa-ai/kailasa-marketplace/tree/main/plugins/nithyananda-ai-blog"
     },
     {
@@ -78,6 +84,12 @@
         "cache-recovery"
       ],
       "homepage": "https://github.com/kailasa-ai/kailasa-marketplace/tree/main/plugins/capcut-compound-recover"
+    },
+    {
+      "name": "explainer-deck",
+      "description": "Make big, clear, self-explanatory slide decks that tell a story to non-technical readers who will read them on their own",
+      "source": "./plugins/explainer-deck",
+      "category": "productivity"
     }
   ]
 }
