@@ -1,11 +1,13 @@
-"""Open (or return to) a Claude + Codex team space for a folder.
+"""Open (or return to) a team space of agents for a folder, or add to one.
 
-    uv run --no-project team.py <folder> [machine]
+    uv run --no-project team.py <folder> [machine] [--claude N] [--codex N]
+    uv run --no-project team.py [folder] --add claude|codex --space <space id>
 
 With a machine (see `hc machine ls`), the folder and agents are there.
 
-Claude | Codex side by side, plus TEAM.md below if an `artifact` mod is installed.
+Agents side by side (a second row past two). Below: TEAM.md, if an `artifact` mod is installed.
 """
+import argparse
 import json
 import os
 import posixpath
@@ -60,19 +62,45 @@ def locate(terminal):
     sys.exit(f"{terminal} did not appear in the window")
 
 
-def board_text(text, claude, codex):
-    members = (
-        "## Members\n\n| Agent | Terminal |\n|---|---|\n"
-        f"| Claude | `{claude}` |\n| Codex | `{codex}` |\n\n"
-    )
+MOST = 4
+
+
+def members_of(text):
+    """[(name, terminal)] from the board's Members table."""
+    section = re.search(r"(?ms)^## Members\n(.*?)(?=^## |\Z)", text or "")
+    return re.findall(r"(?m)^\| *([^|`]+?) *\| *`([^`]+)` *\|", section[1]) if section else []
+
+
+def board_text(text, members):
+    table = "## Members\n\n| Agent | Terminal |\n|---|---|\n" + "".join(
+        f"| {name} | `{terminal}` |\n" for name, terminal in members
+    ) + "\n"
     if text is None:
-        return (
-            f"# Team board\n\n{members}"
-            "## Now\n\n- Claude: waiting for a task\n- Codex: waiting for a task\n\n"
-            "## Decisions\n\n## Log\n"
-        )
-    text, found = re.subn(r"(?ms)^## Members\n.*?(?=^## |\Z)", lambda _: members, text)
-    return text if found else text.rstrip() + f"\n\n{members}"
+        text = f"# Team board\n\n{table}## Now\n\n## Decisions\n\n## Log\n"
+    else:
+        text, found = re.subn(r"(?ms)^## Members\n.*?(?=^## |\Z)", lambda _: table, text)
+        if not found:
+            text = text.rstrip() + f"\n\n{table}"
+    missing = [name for name, _ in members if not re.search(rf"(?m)^- {re.escape(name)}:", text)]
+    if missing:
+        lines = "".join(f"- {name}: waiting for a task\n" for name in missing)
+        now = re.search(r"(?ms)^## Now\n(.*?)(?=^## |\Z)", text)
+        if now:
+            body = now[1].strip("\n")
+            body = (body + "\n" if body else "") + lines
+            text = text[: now.start(1)] + f"\n{body}\n" + text[now.end(1):]
+        else:
+            text = text.rstrip() + f"\n\n## Now\n\n{lines}"
+    return text
+
+
+def numbered(kind, taken):
+    """"Claude", then "Claude 2", "Claude 3"..."""
+    name, n = kind.title(), 1
+    while name in taken:
+        n += 1
+        name = f"{kind.title()} {n}"
+    return name
 
 
 class Here:
@@ -96,10 +124,13 @@ class Here:
     def same(self, a, b):
         return Path(a) == Path(b)
 
-    def write_board(self, folder, claude, codex):
+    def read_board(self, folder):
         board = Path(folder) / "TEAM.md"
-        old = board.read_text(encoding="utf-8") if board.exists() else None
-        board.write_text(board_text(old, claude, codex), encoding="utf-8", newline="\n")
+        return board.read_text(encoding="utf-8") if board.exists() else None
+
+    def write_board(self, folder, members):
+        board = Path(folder) / "TEAM.md"
+        board.write_text(board_text(self.read_board(folder), members), encoding="utf-8", newline="\n")
         return str(board)
 
 
@@ -137,21 +168,95 @@ class There:
     def same(self, a, b):
         return a.rstrip("/") == b.rstrip("/")
 
-    def write_board(self, folder, claude, codex):
+    def read_board(self, folder):
         board = posixpath.join(folder, "TEAM.md")
-        missing = self.run("test", "-e", board, ok=(0, 1)).returncode
-        old = None if missing else self.run("cat", board).stdout.decode("utf-8")
+        if self.run("test", "-e", board, ok=(0, 1)).returncode:
+            return None
+        return self.run("cat", board).stdout.decode("utf-8")
+
+    def write_board(self, folder, members):
+        board = posixpath.join(folder, "TEAM.md")
         # Agents there know their terminals without the machine prefix.
-        text = board_text(old, claude.split("/")[-1], codex.split("/")[-1])
-        self.run("tee", board, data=text.encode())
+        short = [(name, terminal.split("/")[-1]) for name, terminal in members]
+        self.run("tee", board, data=board_text(self.read_board(folder), short).encode())
         return board
 
 
+def prompt(brief, who, machine, joining=False):
+    extra = (
+        " You are joining a team that is already running: after reading TEAM.md, "
+        "tell each other member with hc send that you have joined."
+    ) if joining else ""
+    if not machine:
+        # The window is on this PC, so only agents here can run the launcher.
+        path = (HERE / "team.py").as_posix()
+        quoted = f'"{path}"' if " " in path else path
+        extra += f" The team launcher is: uv run --no-project {quoted}"
+    return f"You are {who}. Read the file {brief} and follow it.{extra}"
+
+
+def argv_for(host, kind, text):
+    return host.codex(text) if kind == "codex" else ["claude", text]
+
+
+def add(kind, space_id, cwd):
+    """Put one more agent into an open team space: space_id, or the caller's own."""
+    own = os.environ.get("HC_TERMINAL_ID")
+    space = next((
+        s for s in spaces()
+        if (s["id"] == space_id if space_id else not s["machine"] and any(
+            item["terminal"] == own for tab in s["tabs"] for item in tab["terminals"]))
+    ), None)
+    if not space or not space["name"].startswith("team: "):
+        sys.exit("not a team space: focus one, or run this from a team member's terminal")
+    host = There(space["machine"]) if space["machine"] else Here()
+    folder = host.folder(space["folder"] or cwd)
+    panes = {
+        item["terminal"].split("/")[-1]: (item["terminal"], item["pane"])
+        for tab in space["tabs"] for item in tab["terminals"]
+    }
+    members = [
+        (name, *panes[terminal.split("/")[-1]])
+        for name, terminal in members_of(host.read_board(folder))
+        if terminal.split("/")[-1] in panes
+    ]
+    if not members:
+        sys.exit(f"TEAM.md in {folder} does not list the agents in this space")
+    if len(members) >= MOST:
+        sys.exit(f"a team holds at most {MOST} agents")
+    who = numbered(kind, [m[0] for m in members])
+    # Two side by side, then a second row under each.
+    direction, beside = ("right", members[0]) if len(members) == 1 else ("down", members[len(members) - 2])
+    brief = host.brief()
+    if space_id:
+        app("space.select", id=space_id)
+    terminal = app(
+        "pane.split", direction=direction, pane=beside[2],
+        argv=argv_for(host, kind, prompt(brief, who, host.machine, joining=True)),
+    )["terminal"]
+    host.write_board(folder, [(m[0], m[1]) for m in members] + [(who, terminal)])
+    print(json.dumps({"added": who, "terminal": terminal}))
+
+
 def main():
-    if len(sys.argv) not in (2, 3):
-        sys.exit("usage: team.py <folder> [machine]")
-    host = There(sys.argv[2]) if len(sys.argv) == 3 and sys.argv[2] else Here()
-    folder = host.folder(sys.argv[1])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("folder", nargs="?", default="")
+    parser.add_argument("machine", nargs="?", default="")
+    parser.add_argument("--claude", type=int, default=1)
+    parser.add_argument("--codex", type=int, default=1)
+    parser.add_argument("--add", choices=["claude", "codex"])
+    parser.add_argument("--space", default="")
+    args = parser.parse_args()
+    if args.add:
+        return add(args.add, args.space, args.folder)
+    kinds = ["claude"] * args.claude + ["codex"] * args.codex
+    if args.claude < 1 or args.codex < 0 or not 2 <= len(kinds) <= MOST:
+        parser.error(f"a team is 2 to {MOST} agents, at least one of them Claude")
+    if not args.folder:
+        parser.error("folder is required")
+
+    host = There(args.machine) if args.machine else Here()
+    folder = host.folder(args.folder)
     name = f"team: {posixpath.basename(folder.replace(chr(92), '/'))}"
 
     for space in spaces():
@@ -161,30 +266,38 @@ def main():
             return
 
     brief = host.brief()
+    names = []
+    for kind in kinds:
+        names.append(numbered(kind, names))
 
-    def prompt(who):
-        return f"You are {who}. Read the file {brief} and follow it."
+    made = app(
+        "space.new", name=name, folder=folder, argv=["claude"],
+        task=prompt(brief, names[0], host.machine), machine=host.machine or "",
+    )
+    first = made["terminal"]
+    pane, tab = locate(first)
 
-    where = {"machine": host.machine} if host.machine else {"machine": ""}
-    made = app("space.new", name=name, folder=folder, argv=["claude"], task=prompt("Claude"), **where)
-    claude = made["terminal"]
-    pane, tab = locate(claude)
-
-    # Board first, so it spans the full width under both agents. It needs the
+    # Board first, so it spans the full width under the agents. It needs the
     # optional `artifact` mod; without it, TEAM.md is only a file.
     viewer = (HERE.parent / "artifact" / "main.js").is_file()
     if viewer:
         app("pane.split", direction="down", pane=pane, mod="artifact", props={"tab": tab})
-    codex = app(
-        "pane.split", direction="right", pane=pane,
-        argv=host.codex(prompt("Codex")),
-    )["terminal"]
+    terminals, panes = [first], [pane]
+    for i, (who, kind) in enumerate(zip(names[1:], kinds[1:]), start=1):
+        # Two side by side, then a second row under each.
+        direction, beside = ("right", panes[0]) if i == 1 else ("down", panes[i - 2])
+        terminal = app(
+            "pane.split", direction=direction, pane=beside,
+            argv=argv_for(host, kind, prompt(brief, who, host.machine)),
+        )["terminal"]
+        terminals.append(terminal)
+        panes.append(locate(terminal)[0])
 
-    board = host.write_board(folder, claude, codex)
+    board = host.write_board(folder, list(zip(names, terminals)))
     if viewer:
-        call(HC, "label", claude, f"artifact={int(time.time() * 1000)}:{board}")
+        call(HC, "label", first, f"artifact={int(time.time() * 1000)}:{board}")
     app("pane.focus", pane=pane)
-    print(json.dumps({"space": made.get("space"), "claude": claude, "codex": codex}))
+    print(json.dumps({"space": made.get("space"), "agents": dict(zip(names, terminals))}))
 
 
 if __name__ == "__main__":

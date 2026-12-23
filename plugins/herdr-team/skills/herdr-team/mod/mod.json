@@ -3,6 +3,6 @@
   "title": "Team",
   "overlay": { "kind": "dialog", "width": 560 },
   "palette": [
-    { "title": "Claude + Codex team", "command": "mod.open", "args": { "name": "team" }, "words": "agents pair codex claude" }
+    { "title": "Agent team: open or add an agent", "command": "mod.open", "args": { "name": "team" }, "words": "agents pair codex claude add" }
   ]
 }

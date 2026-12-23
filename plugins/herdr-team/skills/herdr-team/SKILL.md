@@ -1,13 +1,14 @@
 ---
 name: herdr-team
-description: Install or troubleshoot "Claude + Codex team", a herdr-app mod that opens Claude and Codex side by side in one project with a shared TEAM.md board, on this PC or a remote machine. Use when someone wants Claude and Codex to work together in herdr, see each other's work, or be steered side by side.
+description: Install or troubleshoot "Agent team", a herdr-app mod that opens Claude and Codex agents side by side in one project with a shared TEAM.md board, on this PC or a remote machine, and adds more agents to a running team. Use when someone wants agents to work together in herdr, see each other's work, be steered side by side, or start teammates.
 ---
 
-# Claude + Codex team for herdr
+# Agent teams for herdr
 
 Adds a command palette entry to herdr-app. It opens a space named
-`team: <folder>` with Claude and Codex side by side. Both read `mod/BRIEF.md`,
-record their work in `TEAM.md` in the project folder, and you type to either.
+`team: <folder>` with 2 to 4 agents (Claude and Codex, at least one Claude) side
+by side. Each reads `mod/BRIEF.md` and records its work in `TEAM.md` in the
+project folder, and you type to any of them.
 
 ## Needs
 
@@ -34,19 +35,32 @@ replacing it. They may have edited `BRIEF.md`.
 ## Use
 
 Focus a terminal in the project folder, open the command palette, choose
-**Claude + Codex team**, then **Open in <folder>**. On a remote machine the
-button reads `Open in <folder> on <machine>`. From a shell:
+**Agent team: open or add an agent**, set how many Claude and Codex agents, then
+**Open in <folder>**. On a remote machine the button reads
+`Open in <folder> on <machine>`. From a shell:
 
 ```sh
-uv run --no-project "$dest/team.py" <folder> [machine]
+uv run --no-project "$dest/team.py" <folder> [machine] --claude 1 --codex 1
 ```
+
+In a team space the same dialog has **Add Claude** and **Add Codex**.
+
+Agents in a team on this PC can do both themselves: their first message gives
+them the launcher command, and `BRIEF.md` tells them to use it only when the
+person asks, because each agent costs money. From a team member's terminal:
+
+```sh
+uv run --no-project "$dest/team.py" --add claude
+```
+
+Agents on a remote machine cannot run the launcher; use the dialog.
 
 It writes `TEAM.md` into the project folder, and on a remote machine copies
 the brief to `~/.herdr-team/`. Running it again for the same folder switches
 to the existing space. If an `artifact` mod is installed, `TEAM.md` is shown
 below the agents; otherwise open it from the Files panel.
 
-## Optional: let Codex message Claude
+## Optional: let Codex message teammates
 
 Codex's sandbox blocks `hc`, so by default Codex only writes to `TEAM.md`
 (Claude can still message and read Codex).
@@ -66,6 +80,24 @@ prefix_rule(pattern=["hc", "send", "--force"], decision="forbidden")
 
 The second rule only catches `--force` given first, so it is not a safeguard
 to rely on. Restart Codex afterwards. Delete the file to undo.
+
+## Optional: let Codex start agents
+
+Also blocked by default: Codex asks a Claude teammate or the person instead.
+
+**Ask separately before doing this, and say what it grants:** every Codex
+session on that PC could then start new paid agents, in any folder, without a
+prompt.
+
+If they agree, add this line to the same rules file, with the launcher path
+written exactly as agents are given it (full path, forward slashes):
+
+```
+prefix_rule(pattern=["uv", "run", "--no-project", "<full path to mods/team/team.py>"], decision="allow")
+```
+
+Confirm with `codex execpolicy check --rules <rules file> -- uv run --no-project
+<path> --add claude`. It was tried on Windows only.
 
 ## Troubleshooting
 
