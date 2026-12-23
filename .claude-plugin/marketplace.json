@@ -93,7 +93,7 @@
     },
     {
       "name": "herdr-team",
-      "description": "Open Claude and Codex side by side in herdr with a shared task board, on this PC or a remote machine",
+      "description": "Teams of Claude and Codex agents side by side in herdr with a shared task board, on this PC or a remote machine",
       "source": "./plugins/herdr-team",
       "category": "development"
     }
