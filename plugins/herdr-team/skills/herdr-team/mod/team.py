@@ -103,14 +103,23 @@ def numbered(kind, taken):
     return name
 
 
+def login(program, *flags):
+    """Start a program through a login shell: a split pane may lack its PATH."""
+    return ["bash", "-lic", f'exec {" ".join([program, *flags])} "$1"', program]
+
+
 class Here:
     machine = None
+
+    def claude(self, prompt):
+        if os.name == "nt":
+            return ["claude", prompt]
+        return [*login("claude"), prompt]
 
     def codex(self, prompt):
         if os.name == "nt":
             return ["codex", "--no-daemon", prompt]
-        # As on a remote machine: a split pane may lack the login PATH.
-        return There.codex(self, prompt)
+        return [*login("codex", "--no-daemon"), prompt]
 
     def folder(self, given):
         folder = Path(given).expanduser().resolve()
@@ -119,6 +128,9 @@ class Here:
         return str(folder)
 
     def brief(self):
+        path = (HERE / "team.py").as_posix()
+        quoted = f'"{path}"' if " " in path else path
+        self.launcher = f"uv run --no-project {quoted}"
         return (HERE / "BRIEF.md").as_posix()
 
     def same(self, a, b):
@@ -138,9 +150,11 @@ class There:
     def __init__(self, machine):
         self.machine = machine
 
+    def claude(self, prompt):
+        return [*login("claude"), prompt]
+
     def codex(self, prompt):
-        # A split pane starts its program without the login PATH.
-        return ["bash", "-lic", 'exec codex --no-daemon "$1"', "codex", prompt]
+        return [*login("codex", "--no-daemon"), prompt]
 
     def run(self, *argv, data=None, ok=(0,)):
         done = subprocess.run(
@@ -160,10 +174,14 @@ class There:
 
     def brief(self):
         # The agents there cannot read this PC's files, so copy the brief over.
-        path = self.run("printenv", "HOME").stdout.decode().strip() + "/.herdr-team/BRIEF.md"
-        self.run("mkdir", "-p", posixpath.dirname(path))
-        self.run("tee", path, data=(HERE / "BRIEF.md").read_bytes().replace(b"\r\n", b"\n"))
-        return path
+        home = self.run("printenv", "HOME").stdout.decode().strip() + "/.herdr-team"
+        self.run("mkdir", "-p", home)
+        for source, name in (("BRIEF.md", "BRIEF.md"), ("remote-team.sh", "team")):
+            data = (HERE / source).read_bytes().replace(b"\r\n", b"\n")
+            self.run("tee", f"{home}/{name}", data=data)
+        self.run("chmod", "+x", f"{home}/team")
+        self.launcher = f"{home}/team"
+        return f"{home}/BRIEF.md"
 
     def same(self, a, b):
         return a.rstrip("/") == b.rstrip("/")
@@ -182,29 +200,24 @@ class There:
         return board
 
 
-def prompt(brief, who, machine, joining=False):
+def prompt(host, brief, who, joining=False):
     extra = (
         " You are joining a team that is already running: after reading TEAM.md, "
         "tell each other member with hc send that you have joined."
     ) if joining else ""
-    if not machine:
-        # The window is on this PC, so only agents here can run the launcher.
-        path = (HERE / "team.py").as_posix()
-        quoted = f'"{path}"' if " " in path else path
-        extra += f" The team launcher is: uv run --no-project {quoted}"
-    return f"You are {who}. Read the file {brief} and follow it.{extra}"
+    return f"You are {who}. Read the file {brief} and follow it.{extra} The team launcher is: {host.launcher}"
 
 
 def argv_for(host, kind, text):
-    return host.codex(text) if kind == "codex" else ["claude", text]
+    return host.codex(text) if kind == "codex" else host.claude(text)
 
 
-def add(kind, space_id, cwd):
+def add(kind, space_id, cwd, requester=""):
     """Put one more agent into an open team space: space_id, or the caller's own."""
-    own = os.environ.get("HC_TERMINAL_ID")
+    own = requester or os.environ.get("HC_TERMINAL_ID")
     space = next((
         s for s in spaces()
-        if (s["id"] == space_id if space_id else not s["machine"] and any(
+        if (s["id"] == space_id if space_id else (requester or not s["machine"]) and any(
             item["terminal"] == own for tab in s["tabs"] for item in tab["terminals"]))
     ), None)
     if not space or not space["name"].startswith("team: "):
@@ -232,10 +245,39 @@ def add(kind, space_id, cwd):
         app("space.select", id=space_id)
     terminal = app(
         "pane.split", direction=direction, pane=beside[2],
-        argv=argv_for(host, kind, prompt(brief, who, host.machine, joining=True)),
+        argv=argv_for(host, kind, prompt(host, brief, who, joining=True)),
     )["terminal"]
     host.write_board(folder, [(m[0], m[1]) for m in members] + [(who, terminal)])
     print(json.dumps({"added": who, "terminal": terminal}))
+
+
+def relay(requester, request):
+    """Serve a remote agent's request (see remote-team.sh) and tell it how it went.
+
+    The requester must be in a team, and can only reach its own machine.
+    """
+    machine = requester.partition("/")[0] if "/" in requester else ""
+    space = next((
+        s for s in spaces() if s["machine"] == machine and s["name"].startswith("team: ")
+        and any(item["terminal"] == requester for tab in s["tabs"] for item in tab["terminals"])
+    ), None)
+    if not machine or not space:
+        sys.exit(f"{requester} is not a remote team member")
+    args = request.split("|")[1:]
+    terminals = json.loads(call(HC, "ls", "--json"))["terminals"]
+    cwd = next((t.get("cwd", "") for t in terminals if t["address"] == requester), "")
+    try:
+        if len(args) == 2 and args[0] == "--add" and args[1] in ("claude", "codex"):
+            add(args[1], "", cwd, requester)
+        elif (len(args) == 5 and args[0].startswith("/") and args[1::2] == ["--claude", "--codex"]
+                and args[2].isdigit() and args[4].isdigit()):
+            open_team(args[0], machine, int(args[2]), int(args[4]))
+        else:
+            sys.exit("use --add claude|codex, or <absolute folder> --claude N --codex N")
+    except SystemExit as error:
+        call(HC, "send", requester, f"Team launcher failed: {error}")
+        raise
+    call(HC, "send", requester, f"Team launcher done: {' '.join(args)}. TEAM.md in that folder lists the members.")
 
 
 def main():
@@ -246,17 +288,23 @@ def main():
     parser.add_argument("--codex", type=int, default=1)
     parser.add_argument("--add", choices=["claude", "codex"])
     parser.add_argument("--space", default="")
+    parser.add_argument("--relay", nargs=2, metavar=("TERMINAL", "REQUEST"))
     args = parser.parse_args()
+    if args.relay:
+        return relay(*args.relay)
     if args.add:
         return add(args.add, args.space, args.folder)
-    kinds = ["claude"] * args.claude + ["codex"] * args.codex
-    if args.claude < 1 or args.codex < 0 or not 2 <= len(kinds) <= MOST:
-        parser.error(f"a team is 2 to {MOST} agents, at least one of them Claude")
     if not args.folder:
         parser.error("folder is required")
+    open_team(args.folder, args.machine, args.claude, args.codex)
 
-    host = There(args.machine) if args.machine else Here()
-    folder = host.folder(args.folder)
+
+def open_team(given, machine, claude, codex):
+    kinds = ["claude"] * claude + ["codex"] * codex
+    if claude < 1 or codex < 0 or not 2 <= len(kinds) <= MOST:
+        sys.exit(f"a team is 2 to {MOST} agents, at least one of them Claude")
+    host = There(machine) if machine else Here()
+    folder = host.folder(given)
     name = f"team: {posixpath.basename(folder.replace(chr(92), '/'))}"
 
     for space in spaces():
@@ -272,7 +320,7 @@ def main():
 
     made = app(
         "space.new", name=name, folder=folder, argv=["claude"],
-        task=prompt(brief, names[0], host.machine), machine=host.machine or "",
+        task=prompt(host, brief, names[0]), machine=host.machine or "",
     )
     first = made["terminal"]
     pane, tab = locate(first)
@@ -288,7 +336,7 @@ def main():
         direction, beside = ("right", panes[0]) if i == 1 else ("down", panes[i - 2])
         terminal = app(
             "pane.split", direction=direction, pane=beside,
-            argv=argv_for(host, kind, prompt(brief, who, host.machine)),
+            argv=argv_for(host, kind, prompt(host, brief, who)),
         )["terminal"]
         terminals.append(terminal)
         panes.append(locate(terminal)[0])
