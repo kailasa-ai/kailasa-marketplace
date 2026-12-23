@@ -90,6 +90,12 @@
       "description": "Make big, clear, self-explanatory slide decks that tell a story to non-technical readers who will read them on their own",
       "source": "./plugins/explainer-deck",
       "category": "productivity"
+    },
+    {
+      "name": "herdr-team",
+      "description": "Open Claude and Codex side by side in herdr with a shared task board, on this PC or a remote machine",
+      "source": "./plugins/herdr-team",
+      "category": "development"
     }
   ]
 }

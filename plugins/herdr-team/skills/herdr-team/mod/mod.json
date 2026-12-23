@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Team",
+  "overlay": { "kind": "dialog", "width": 560 },
+  "palette": [
+    { "title": "Claude + Codex team", "command": "mod.open", "args": { "name": "team" }, "words": "agents pair codex claude" }
+  ]
+}

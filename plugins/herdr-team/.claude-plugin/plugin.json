@@ -1,0 +1,9 @@
+{
+  "name": "herdr-team",
+  "version": "0.1.0",
+  "description": "Open Claude and Codex side by side in herdr with a shared task board, on this PC or a remote machine",
+  "author": {
+    "name": "KAILASA",
+    "url": "https://github.com/kailasa-ai"
+  }
+}
