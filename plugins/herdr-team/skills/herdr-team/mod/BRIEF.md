@@ -37,8 +37,9 @@ command given in your first message:
 
 A team holds 2 to 4 agents, at least one of them Claude. Run the command on its
 own, with no pipes or chaining. The new agent reads this file and announces
-itself; give it its task with `hc send` once it has. If you were given no
-launcher (you are on a remote machine) or the command is refused, do not work
-around it: ask the person to use "Agent team" in the herdr command palette.
+itself; give it its task with `hc send` once it has. On a remote machine the
+command only sends a request: the result arrives as a message shortly after. If
+the command is refused or nothing arrives, do not work around it: ask the person
+to use "Agent team" in the herdr command palette.
 
 Now reply with one line saying you are ready, then wait for a task.

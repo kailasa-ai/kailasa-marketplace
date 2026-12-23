@@ -3,7 +3,7 @@
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, focused, spaces, appHome, pickFolder, closeOverlay, notify, theme, props } from "herdr";
+import { exec, focused, spaces, terminals, checking, appHome, pickFolder, closeOverlay, notify, theme, props } from "herdr";
 
 const MOST = 4;
 
@@ -11,8 +11,35 @@ export default class Team extends View {
   claude = 1;
   codex = 1;
 
+  // Placed in a layout with { watch: true }, this serves requests from agents on
+  // remote machines: a `team` label on their terminal (see remote-team.sh).
+  init(initial, cx) {
+    // A layout block's props are only reliable through props().
+    if (checking() || !(initial ?? props())?.watch) return;
+    const stored = localStorage.getItem("relay");
+    this.seen = stored ? JSON.parse(stored) : null;
+    cx.timer.every(2000, (cx) => this.scan(cx));
+  }
+
+  scan(cx) {
+    const all = terminals();
+    // First run ever: remember old requests instead of serving them.
+    const first = this.seen === null;
+    if (first && !all.length) return;
+    this.seen ??= {};
+    let changed = first;
+    for (const terminal of all) {
+      const request = terminal.labels?.team;
+      if (!request || !terminal.address.includes("/") || this.seen[terminal.address] === request) continue;
+      this.seen[terminal.address] = request;
+      changed = true;
+      if (!first) cx.spawn(() => this.run(["--relay", terminal.address, request]));
+    }
+    if (changed) localStorage.setItem("relay", JSON.stringify(this.seen));
+  }
+
   async run(args, overlay) {
-    closeOverlay(overlay);
+    if (overlay !== undefined) closeOverlay(overlay);
     try {
       const done = await exec("uv", ["run", "--no-project", `${appHome()}/mods/team/team.py`, ...args], { timeout: 120000 });
       if (done.code !== 0) notify({ title: "Team", body: done.stderr || done.stdout, level: "error" });
@@ -29,8 +56,9 @@ export default class Team extends View {
   }
 
   render() {
+    const { overlay, watch } = props() ?? {};
+    if (watch) return div();
     const t = theme();
-    const { overlay } = props() ?? {};
     const here = focused()?.cwd;
     const space = spaces().find((s) => s.id === focused()?.space);
     const machine = space?.machine;
