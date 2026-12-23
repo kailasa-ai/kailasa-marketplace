@@ -30,4 +30,4 @@ Before stating a number, check what it counts, where it came from and how fresh 
 - Check the account-switch / tenant-isolation case wherever user data is shown (the most common serious bug class).
 
 ## Long commands (V7)
-Run builds and suites in the background with output to a log file; poll with bounded waits; read the exit code. Never `| tail` a long build in the foreground.
+Run builds and suites in the background with output to a log file; poll with bounded waits (in Claude Code, wait for the exit notice instead); read the exit code. Never `| tail` a long build in the foreground.
