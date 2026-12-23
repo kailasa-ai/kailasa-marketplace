@@ -3,6 +3,8 @@
 Load when you are about to hand work to Codex or a subagent.
 
 ## Who does what
+Work that takes a handful of tool calls stays in the main session (D1), except independent reviews (D3, or one the user asks for). The table picks the tier for work worth handing off.
+
 | Work | Goes to |
 |---|---|
 | Lookups, listing, file moves, archiving | Smallest tier (Haiku / Codex low tier) |
@@ -26,6 +28,7 @@ codex exec --skip-git-repo-check -s workspace-write -C <worktree> \
   -o <worktree>/.agent/last.md - < brief.md > <worktree>/.agent/log.txt 2>&1 &
 ```
 - Always redirect stdin (`< file` or `< /dev/null`), or Codex hangs.
+- From Claude Code, use `run_in_background` and drop the trailing `&`, so the exit notice is for Codex itself.
 - Choose the sandbox explicitly: `read-only` for research and review, `workspace-write` for edits, and `danger-full-access` only when the task needs network or SSH (say why).
 - Codex's sandbox has no network: use the repo's existing venv (`.venv/bin/python -m pytest`) rather than `uv run` that downloads.
 - Continue a thread with `codex exec resume <thread_id>`.

@@ -25,7 +25,7 @@ Co-Authored-By: <model that wrote it> <noreply@…>
 Conventional Commit types: feat, fix, chore, refactor, docs, test, perf, ci. Scope = the area of the app.
 
 ## Open the PR
-1. `git status` and `git diff --stat`, then re-read the full diff yourself.
+1. `git status` and `git diff --stat` to catch stray or unintended files.
 2. Rebase on `origin/dev` (`git rebase origin/dev`; push with `--force-with-lease` on your own branch only).
 3. Push the branch and open the PR to `dev`. The PR body has: what changed, how it was verified (commands + results), what was NOT verified, and the "Generated with …" footer.
 4. Do not merge without the user's go-ahead. Merges are **squash**, titled `<conventional subject> (#PR)`.

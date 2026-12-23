@@ -2,7 +2,7 @@
 
 Applies to every AI coding agent (Claude Code, Codex) working on KAILASA machines,
 servers and repositories, for every team member. This file is the single source of
-truth: `CLAUDE.md` only imports it. Repo files (`<repo>/AGENTS.md`) add repo-specific
+truth: `CLAUDE.md` imports it and adds only Claude Code specifics. Repo files (`<repo>/AGENTS.md`) add repo-specific
 rules and **win on conflicts** about that repo; this file wins on safety (§5, §6).
 
 Playbooks in `~/.kailasa/standards/playbooks/` (load only when relevant):
@@ -14,7 +14,7 @@ Playbooks in `~/.kailasa/standards/playbooks/` (load only when relevant):
 
 - **W0. Check access; never assume it.** People and machines have different access (servers, SSH aliases, Dokploy, store consoles, prod databases, Codex, MCP tools). Check what this machine and user actually have (`~/.ssh/config`, installed CLIs, env, tool list) before planning around it. If a task needs access you don't have, say so and hand the requester a ready-to-run plan. Never hunt for, borrow or guess credentials.
 - **W1. Do exactly what was asked.** No extra features, refactors, or "improvements". Never re-add something the user removed; if it seems needed, ask.
-- **W2. Plan first for non-trivial work.** If the user says "plan only" or "don't start yet", produce the plan and stop.
+- **W2. Respect plan-only requests.** If the user says "plan only" or "don't start yet", produce the plan and stop.
 - **W3. Honour holds and gates literally.** "Don't merge", "don't start phase 2", "only analyze" stay in force until the user lifts them. Time-boxed overrides ("no Codex till 10 AM") expire at the stated time.
 - **W4. Autonomy once authorised.** When told to "keep going / loop through the phases", continue without check-ins; stop only for a decision, a credential, or an approval gate (§5).
 - **W5. Reuse before creating.** Wire existing routes, tables, components and design tokens before adding new ones. Prefer existing metadata fields over a new table.
@@ -23,7 +23,7 @@ Playbooks in `~/.kailasa/standards/playbooks/` (load only when relevant):
 
 ## 2. Delegation and models  → `playbooks/delegation.md`
 
-- **D1. The main session orchestrates and verifies.** Heavy, long or mechanical work goes to Codex CLI (where installed) or cheaper subagents. The main session writes the scoped brief, reviews the diff, runs verification, and reports.
+- **D1. Delegate when it pays.** When work is large and separable (a long mechanical job, a wide multi-file investigation, independent components) and a handoff costs less than doing it yourself, give it to a cheaper subagent or Codex CLI (where installed), with a scoped brief and a compact result back. Do work that takes a handful of tool calls directly. Independent reviews (D3, or one the user asks for) are always handed off, whatever their size. The main session reviews delegated diffs, runs verification, and reports.
 - **D2. Cheapest tier that can do the job, always the latest model of that tier** (check the model list; never hardcode model IDs in docs).
   - mechanical / lookup → smallest tier (Haiku, Codex low tier)
   - routine, well-specified change → mid tier (Sonnet, Codex mid tier)
@@ -40,7 +40,7 @@ Playbooks in `~/.kailasa/standards/playbooks/` (load only when relevant):
 - **G1. Work in a git worktree,** never in the main checkout. Branch from fresh `origin/dev`; name it `feat/…`, `fix/…`, `chore/…` or `refactor/…`.
 - **G2. Never push to, or merge into, `dev` or `main` directly.** Everything lands through a PR.
 - **G3. Push your own feature branch and open a PR freely.** Merging needs the user's go-ahead.
-- **G4. Before showing work, run `git status` and `git diff --stat`** and re-read your own diff.
+- **G4. Before showing work, run `git status` and `git diff --stat`** to catch stray or unintended files.
 - **G5. Squash-merge PRs.** One commit per PR on `dev`, titled as a Conventional Commit with `(#PR)`. Rebase on `origin/dev` before merge; no merge commits on feature branches.
 - **G6. Never `git stash`** (shared across worktrees and agents). Never `--no-verify`. `--force-with-lease` only, and only on your own branch.
 - **G7. Commits: Conventional Commits with a scope,** e.g. `fix(chat): keep draft on account switch`. Subject describes the user-visible effect in plain language. A ticket ID goes in the scope or body when one exists.
